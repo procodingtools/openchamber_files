@@ -105,6 +105,16 @@ Folder (dev):
 
 Git/zip installs run from a copy — ship the built `panel/main.js`, `service/main.js`, `status/main.js` (already committed). Bump `version` to ship an update.
 
+## Releasing
+
+Push a version tag and CI does the rest (`.github/workflows/release.yml`): it runs the full `bun run verify` gate on the tagged commit, builds `file-manager-pro-<version>.zip`, and publishes it to GitHub Releases.
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+To re-run for an existing tag: Actions → Release → Run workflow → enter the tag.
+
 ## Layout
 
 ```

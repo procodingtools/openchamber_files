@@ -1,0 +1,83 @@
+# .github/workflows/release.yml
+# Builds the production zip and publishes it to GitHub Releases.
+#
+# Triggers:
+# - Push a version tag: git tag v1.0.0 && git push origin v1.0.0
+# - Manual: Actions → Release → Run workflow → enter an existing tag
+#
+# The workflow runs the full `bun run verify` gate
+# (check:i18n + typecheck + lint + build + guest check) on the
+# tagged commit, zips the install-ready files, and attaches the
+# zip to the release. Needs no secrets: it uses the built-in
+# GITHUB_TOKEN with `contents: write`.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re-)release, e.g. v1.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify (i18n + typecheck + lint + build + guest check)
+        run: bun run verify
+
+      - name: Resolve tag
+        id: tag
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build production zip
+        run: |
+          ZIP="file-manager-pro-${{ steps.tag.outputs.version }}.zip"
+          zip -r "$ZIP" package.json icon.svg README.md \
+            panel/index.html panel/main.js \
+            service/main.js \
+            status/index.html status/main.js
+          unzip -l "$ZIP"
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: Files Pro ${{ steps.tag.outputs.tag }}
+          body: |
+            Files Pro ${{ steps.tag.outputs.tag }} — production build.
+
+            Install:
+            1. Download the `file-manager-pro-${{ steps.tag.outputs.version }}.zip` below and unzip it.
+            2. OpenChamber → Settings → Extensions → add the unzipped folder (or upload the zip).
+            3. Approve: Read and write project files, `~/**`, local service.
+          files: ${{ env.ZIP }}
