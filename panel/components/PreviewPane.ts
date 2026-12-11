@@ -80,7 +80,11 @@ export const PreviewPane = defineComponent({
       } else if (["md", "markdown"].includes(x)) {
         d.push(h("div", { class: "fm-preview-body", innerHTML: md(t.content) }));
       } else if (x === "html") {
-        d.push(h("iframe", { sandbox: "", srcdoc: t.content, title: tx("viewer.htmlPreview") }));
+        // allow-scripts + allow-forms only: the srcdoc document keeps an
+        // opaque origin (no allow-same-origin), so its scripts cannot reach
+        // the panel DOM or host APIs — but JS-driven files like dashboards
+        // render instead of stalling on their loading shell.
+        d.push(h("iframe", { sandbox: "allow-scripts allow-forms", srcdoc: t.content, title: tx("viewer.htmlPreview") }));
       } else {
         if (t.readOnly) {d.push(h("div", { class: "fm-prevbar" }, [
           h(TextButton, { label: tx("viewer.download"), icon: "download", cls: "sm", onPress: () => { void doDownload([t.path]); } }),
