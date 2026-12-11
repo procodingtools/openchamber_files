@@ -1,0 +1,18 @@
+{
+  // Strict + sound null safety: strictNullChecks via `strict`, plus
+  // noUncheckedIndexedAccess so every array index / Map.get is checked.
+  // `bun run typecheck` must stay clean; CI-equivalent is `bun run verify`.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true
+  },
+  "include": ["panel/**/*.ts", "service/**/*.ts", "status/**/*.ts"]
+}

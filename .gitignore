@@ -1,0 +1,10 @@
+node_modules/
+.bun/
+dist/
+*.log
+.opencode/
+/AGENTS.md
+/docs
+
+/DESIGN.md
+/PRODUCT.md

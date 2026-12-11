@@ -1,0 +1,91 @@
+{
+  "name": "file-manager-pro",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Complete file manager for OpenChamber — browse, edit, search, zip, upload/download, with project/home roots, mobile layout and theme support.",
+  "license": "MIT",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.0.0"
+    },
+    "id": "file-manager-pro",
+    "name": "Files Pro",
+    "icon": "folder",
+    "contributes": {
+      "panel": {
+        "entry": "panel/index.html",
+        "mobile": true
+      },
+      "page": true,
+      "attach": "dialog",
+      "capabilities": [
+        "prompt",
+        "sessions",
+        "files",
+        "model",
+        "shells"
+      ],
+      "filesystem": [
+        "~/**"
+      ],
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host"
+      },
+      "statusSection": {
+        "entry": "status/index.html",
+        "title": "Files Pro",
+        "height": 120
+      },
+      "actions": [
+        {
+          "id": "fm-attach",
+          "label": "Send file to chat",
+          "icon": "attachment",
+          "where": "file"
+        },
+        {
+          "id": "fm-summarize",
+          "label": "Summarize file",
+          "icon": "sparkles",
+          "where": "file"
+        },
+        {
+          "id": "fm-ask",
+          "label": "Ask agent about session",
+          "icon": "question",
+          "where": "session"
+        }
+      ],
+      "commands": [
+        {
+          "name": "fm",
+          "description": "Attach a file by path (e.g. /fm src/index.ts)"
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "@openchamber/sdk": "^2.9.1",
+    "vue": "^3.5.47"
+  },
+  "scripts": {
+    "build": "bunx openchamber-guest-bundle panel/main.ts panel/main.js && bunx openchamber-guest-bundle --node service/main.ts service/main.js && bunx openchamber-guest-bundle status/main.ts status/main.js",
+    "build:panel": "bunx openchamber-guest-bundle panel/main.ts panel/main.js",
+    "build:service": "bunx openchamber-guest-bundle --node service/main.ts service/main.js",
+    "build:status": "bunx openchamber-guest-bundle status/main.ts status/main.js",
+    "check": "bunx openchamber-guest-check",
+    "check:i18n": "bun scripts/check-i18n.mjs",
+    "typecheck": "bunx tsc --noEmit",
+    "lint": "bunx eslint .",
+    "verify": "bun run check:i18n && bun run typecheck && bun run lint && bun run build && bun run check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.16.0",
+    "typescript": "^5.9",
+    "typescript-eslint": "^8.75.0"
+  }
+}

@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Files Pro</title>
+<style>
+  /* ============================================================
+     Files Pro — global design tokens + base
+     Component styles live next to their components and are
+     injected by them (see panel/components/*).
+     ============================================================ */
+  :root {
+    --fm-bg: var(--oc-bg, #ffffff);
+    --fm-fg: var(--oc-fg, #14161a);
+    --fm-muted: var(--oc-muted, #6b7280);
+    --fm-raised: var(--oc-elevated, var(--fm-bg));
+    --fm-accent: var(--oc-primary, #3b82f6);
+    --fm-on-accent: var(--oc-primary-fg, #ffffff);
+    --fm-accent-text: var(--oc-primary-text, var(--fm-accent));
+    --fm-danger: var(--oc-error, #dc2626);
+    --fm-danger-text: var(--oc-error-text, #b91c1c);
+    --fm-ok: var(--oc-success, #22c55e);
+    --fm-warn: var(--oc-warning, #f59e0b);
+    --fm-border: color-mix(in srgb, var(--fm-fg) 10%, transparent);
+    --fm-border-strong: color-mix(in srgb, var(--fm-fg) 18%, transparent);
+    --fm-fill: color-mix(in srgb, var(--fm-fg) 5.5%, transparent);
+    --fm-fill-hover: color-mix(in srgb, var(--fm-fg) 9.5%, transparent);
+    --fm-accent-soft: color-mix(in srgb, var(--fm-accent) 14%, transparent);
+    --fm-sel: color-mix(in srgb, var(--fm-accent) 11%, var(--fm-bg));
+    --fm-mono: var(--oc-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    --fm-ctl: 26px;
+    --fm-foot: 28px;
+    --fm-shadow: 0 10px 32px rgb(0 0 0 / .22), 0 0 0 .5px var(--fm-border-strong);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: var(--oc-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+    background: var(--fm-bg); color: var(--fm-fg);
+    font-size: 12.5px; line-height: 1.4; overflow: hidden;
+    padding-bottom: var(--fm-pb, 0px);
+    -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+  }
+  #root { height: 100%; }
+  button, input, select, textarea { font: inherit; color: inherit; margin: 0; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 2px solid var(--fm-accent); outline-offset: 2px; }
+  ::selection { background: color-mix(in srgb, var(--fm-accent) 28%, transparent); }
+
+  .fm-i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .fm-i.fill { fill: currentColor; stroke: none; }
+  .fm-i.sm { width: 12px; height: 12px; }
+  .spin .fm-i { animation: fm-spin .8s linear infinite; }
+
+  @keyframes fm-fade { from { opacity: 0; } }
+  @keyframes fm-up { from { transform: translateY(14px); opacity: 0; } }
+  @keyframes fm-slide { from { transform: translateX(-24px); opacity: 0; } }
+  @keyframes fm-spin { to { transform: rotate(360deg); } }
+  @keyframes fm-pulse { 50% { opacity: .45; } }
+  @keyframes fm-loadslide { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+
+  body.dragging::after {
+    content: "Drop files to upload"; position: fixed; inset: 8px; z-index: 100; display: grid; place-items: center; pointer-events: none;
+    border: 2px dashed var(--fm-accent); border-radius: 20px; background: color-mix(in srgb, var(--fm-accent) 12%, var(--fm-bg)); color: var(--fm-accent-text); font-size: 16px; font-weight: 650;
+  }
+
+  /* touch: generous control + hit sizes, 16px inputs to stop iOS focus-zoom */
+  @media (pointer: coarse) {
+    :root { --fm-ctl: 40px; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="main.js"></script>
+</body>
+</html>
