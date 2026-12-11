@@ -1,6 +1,6 @@
 {
   "name": "file-manager-pro",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "Complete file manager for OpenChamber — browse, edit, search, zip, upload/download, with project/home roots, mobile layout and theme support.",
   "license": "MIT",

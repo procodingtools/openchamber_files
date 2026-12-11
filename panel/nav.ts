@@ -134,7 +134,7 @@ export function pushHist(p: string) {
   S.history.push(p); S.hIndex = S.history.length - 1;
   if (S.history.length > 80) { S.history.shift(); S.hIndex--; }
 }
-export function resetView() { S.selection.clear(); S.globalResults = null; S.search = ""; S.shown = PAGE; S.disk = null; }
+export function resetView() { searchSeq++; clearSearchTimers(); S.searching = false; S.selection.clear(); S.globalResults = null; S.search = ""; S.shown = PAGE; S.disk = null; }
 // Folder cache: revisit paints instantly, first visit shows the skeleton.
 // paintCached returns true when dir was seen before: S.raw/entries are restored
 // synchronously (no loader flash) and the caller must revalidate quietly.
@@ -305,25 +305,52 @@ export function isDirPath(p: string): boolean {
 
 // ---------- search ----------
 let filterT: ReturnType<typeof setTimeout> | null = null;
-export function onSearchInput(v: string) {
-  S.search = v; S.globalResults = null; S.shown = PAGE;
-  if (filterT !== null) clearTimeout(filterT);
-  filterT = setTimeout(() => { applyView(); }, 110);
+let deepT: ReturnType<typeof setTimeout> | null = null;
+let searchSeq = 0; // deep-search generation: a slow walk that loses a race never paints
+function clearSearchTimers() {
+  if (filterT !== null) { clearTimeout(filterT); filterT = null; }
+  if (deepT !== null) { clearTimeout(deepT); deepT = null; }
 }
-export function clearSearch() { S.search = ""; S.globalResults = null; S.shown = PAGE; applyView(); }
+export function onSearchInput(v: string) {
+  searchSeq++;
+  S.search = v; S.globalResults = null; S.shown = PAGE;
+  clearSearchTimers();
+  filterT = setTimeout(() => { applyView(); }, 110);
+  // Path queries (contain "/" or "\") imply a subtree search: shallow only
+  // holds direct children, so `public/*.png` can never match there. Auto-run
+  // the existing deep search after typing pauses. Fires from this
+  // event-handler timer only — never from render/computed — and the seq +
+  // dir + query checks in globalSearch() drop stale landings.
+  const q0 = v.trim();
+  if (q0.includes("/") || q0.includes("\\")) {
+    const dir0 = cwdAbs();
+    deepT = setTimeout(() => {
+      deepT = null;
+      if (S.search.trim() !== q0 || cwdAbs() !== dir0) return;
+      if (!q0) return;
+      if (S.loading) return;
+      if (!S.serviceOk) return;
+      void globalSearch();
+    }, 550);
+  }
+}
+export function clearSearch() { searchSeq++; clearSearchTimers(); S.searching = false; S.search = ""; S.globalResults = null; S.shown = PAGE; applyView(); }
 // Enter = deep search through the service. Without it, the live filter is all there is.
 export async function globalSearch() {
   const q = S.search.trim();
   if (!q) { clearSearch(); return; }
   if (!S.serviceOk) { S.globalResults = null; applyView(); return; }
+  const seq = ++searchSeq;
+  const dir = cwdAbs();
   S.searching = true;
   try {
     const r = asRecord(await svc("GET", "/search", {
-      dir: cwdAbs(), q,
+      dir, q,
       content: S.searchContent ? "1" : "0",
       regex: S.searchRegex ? "1" : "0", max: "200",
       hidden: S.showHidden ? "1" : "0",
     }, undefined, undefined, false, 120000));
+    if (seq !== searchSeq || cwdAbs() !== dir || S.search.trim() !== q) return;
     const raw = r?.results;
     const results: { path: string; name: string; kind: Entry["kind"] }[] = [];
     if (Array.isArray(raw)) {
@@ -340,10 +367,12 @@ export async function globalSearch() {
     S.shown = PAGE;
     if (!S.globalResults.length) toast("info", t("op.noDeepResults", { q: q.slice(0, 60) }));
   } catch (e: unknown) {
+    if (seq !== searchSeq || cwdAbs() !== dir) return;
     toast("error", t("op.searchFailed", { msg: errMsg(e, 160) }));
     S.globalResults = null;
+  } finally {
+    if (seq === searchSeq) S.searching = false;
   }
-  S.searching = false;
 }
 export function touchRecent(p: string) {
   S.recent = [p, ...S.recent.filter(x => x !== p)].slice(0, 20);
