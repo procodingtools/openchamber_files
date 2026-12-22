@@ -2,7 +2,7 @@
 import { defineComponent, h } from "vue";
 import { injectCss } from "../css";
 import { store as S } from "../state";
-import { ICONS, HUE, visual } from "../icons";
+import { ICONS, visual } from "../icons";
 import { storeSet } from "../api";
 import { fmtDate, fmtSize, fmtTime } from "../util";
 import { dirOf, displayPath, extOf } from "../paths";
@@ -69,7 +69,7 @@ export const FileTable = defineComponent({
       ])]);
       const body = h("tbody", props.shown.map(r => {
         const sel = S.selection.has(r.path);
-        const v = r.kind === "directory" ? { icon: "folder", c: HUE.dir } : visual({ name: r.name, kind: "file" });
+        const v = visual(r);
         const g = gitAttrs(r);
         const sz = r.kind === "directory" ? dirSizeCell(r) : null;
         return h("tr", {
@@ -84,7 +84,7 @@ export const FileTable = defineComponent({
           }),
           h("td", { class: "nm-td" }, [
             h("div", { class: "nmcell" }, [
-              h("span", { class: "fm-tile", style: { "--c": v.c }, innerHTML: `<svg class="fm-i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[v.icon]}</svg>` }),
+              h("span", { class: "fm-tile", style: { "--c": v.c }, innerHTML: `<svg class="fm-i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[v.icon]}</svg>${v.link ? `<span class="fm-linkbadge" aria-hidden="true"><svg class="fm-i" viewBox="0 0 24 24" aria-hidden="true">${ICONS.link}</svg></span>` : ""}` }),
               h("div", { style: { minWidth: "0" } }, [
                 h("div", {
                   class: `fm-nm${  r.kind === "directory" ? " dir" : ""}`,

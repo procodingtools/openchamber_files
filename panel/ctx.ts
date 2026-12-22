@@ -7,7 +7,7 @@ import { dupName, errMsg, isArchive } from "./util";
 import { askModal, openFile } from "./tabs";
 import { navTo, isDirPath, refresh } from "./nav";
 import { t } from "./i18n";
-import { doDownload, doExtract, attachFile, attachFiles, summarizeFile, doPaste, sizesChanged, doGitAdd, doGitIgnore, doGitUntrack, doGitUnignore } from "./ops";
+import { doDownload, copyDownloadLink, doExtract, attachFile, attachFiles, summarizeFile, doPaste, sizesChanged, doGitAdd, doGitIgnore, doGitUntrack, doGitUnignore } from "./ops";
 import { canAttachSync, attachDisabledKey } from "./canAttach";
 import type { MI } from "./types";
 
@@ -64,7 +64,7 @@ export function ctxItems(paths: string[], isTree: boolean): MI[] {
     const isDir = isTree || isDirPath(single);
     out.push({ icon: isDir ? "folderopen" : "open", label: isDir ? t("ctx.openFolder") : t("ctx.open"), fn: () => { if (isDir) void navTo(single); else void openFile(single); } });
     out.push({ icon: "download", label: isDir ? t("ctx.downloadZip") : t("ctx.download"), fn: () => { void doDownload([single]); } });
-    out.push({ icon: "download", label: t("ctx.downloadOptions"), fn: () => { askModal({ kind: "download", paths: [single] }); } });
+    out.push({ icon: "link", label: t("ctx.copyDownloadLink"), fn: () => { void copyDownloadLink([single]); } });
     out.push({ icon: "archive", label: t("ctx.zip"), fn: () => { askModal({ kind: "zip", paths: [single] }); } });
     if (isArchive(single)) out.push({ icon: "unarchive", label: t("ctx.extractHere"), fn: () => { if (single) void doExtract(single); } });
     out.push({ sep: true, label: "" });
@@ -94,6 +94,7 @@ export function ctxItems(paths: string[], isTree: boolean): MI[] {
     const checks = paths.map((p) => canAttachSync(p, { isDir: isTree || isDirPath(p) }));
     const bad = checks.find((c) => !c.ok);
     out.push({ icon: "download", label: t("ctx.downloadCount", { n: paths.length }), fn: () => { void doDownload(paths); } });
+    out.push({ icon: "link", label: t("ctx.copyDownloadLink"), fn: () => { void copyDownloadLink(paths); } });
     out.push({ icon: "archive", label: t("ctx.zipCount", { n: paths.length }), fn: () => { askModal({ kind: "zip", paths }); } });
     const gmMulti = gitMenu(paths);
     if (gmMulti.length) out.push({ icon: "branch", label: t("ctx.git"), children: gmMulti });

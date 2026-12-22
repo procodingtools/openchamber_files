@@ -4,14 +4,14 @@ import { Icon, TextButton } from "./controls";
 import { ViewerHead } from "./EditorHead";
 import { mediaViewerNode } from "./mediaPreview";
 import { store as S } from "../state";
-import { base, dirOf, displayPath } from "../paths";
+import { base, dirOf } from "../paths";
 import { HUE } from "../icons";
 import { fmtSize, fmtTime, esc, errMsg } from "../util";
 import { ensureBinState } from "../viewers";
-import { closeTab, askModal } from "../tabs";
+import { closeTab } from "../tabs";
 import { host, toast } from "../api";
 import { isImagePath, ensureImg } from "../media";
-import { doDownload, attachFile } from "../ops";
+import { attachFile } from "../ops";
 import { canAttachSync, attachDisabledKey } from "../canAttach";
 import { t as tx } from "../i18n";
 
@@ -46,14 +46,12 @@ export const BinaryViewer = defineComponent({
       const attachTitle = attachCheck.ok ? tx("dlg.attachHint") : tx(attachDisabledKey(attachCheck.reason));
       const box: VNodeChild[] = [
         h(ViewerHead, {
-          title: base(props.path), sub: displayPath(dirOf(props.path)),
+          title: base(props.path), sub: dirOf(props.path), path: props.path,
           icon: "file", color: HUE.other,
           onBack: () => { emit("back"); }, onClose: () => { closeTab(props.path); },
         }),
         h("div", { class: "fm-edtools" }, [
           isImagePath(props.path) ? h(TextButton, { label: tx("viewer.fullSize"), icon: "open", cls: "sm", title: tx("viewer.openInBrowser"), onPress: () => { void openFullSize(); } }) : null,
-          h(TextButton, { label: tx("viewer.download"), icon: "download", cls: "sm primary", onPress: () => doDownload([props.path]) }),
-          h(TextButton, { label: tx("viewer.options"), icon: "moreh", cls: "sm", onPress: () => { askModal({ kind: "download", paths: [props.path] }); } }),
           h(TextButton, { label: tx("viewer.attach"), icon: "link", cls: "sm", title: attachTitle, disabled: !attachCheck.ok, onPress: () => attachFile(props.path) }),
         ]),
       ];

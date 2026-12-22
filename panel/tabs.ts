@@ -27,7 +27,10 @@ export async function openFile(path: string) {
   const seq = ++S.openSeq; // every tap is a generation; losers of the race paint nothing
   const alive = () => seq === S.openSeq;
   try {
-    const st: StatInfo = row?.kind !== undefined
+    // An "other" row (e.g. a symlink surfaced by deep search or the host
+    // fallback, where kind could not be resolved) must not synthesize a
+    // stat from the row — follow-stat instead so a linked folder navigates.
+    const st: StatInfo = row && row.kind !== "other"
       ? { kind: row.kind, size: knownSize ?? 0 }
       : await uStat(path);
     if (!alive()) return;

@@ -44,7 +44,7 @@ export const FileRow = defineComponent({
         "aria-pressed": props.picker ? undefined : String(sel),
         "aria-label": props.picker ? undefined : (sel ? `${t("row.deselect")  } ` : `${t("row.select")  } `) + r.name,
         onClick: (e: Event) => { if (props.picker) return; e.stopPropagation(); toggleSel(r.path); },
-      }, [tileNode(sel, v.icon, v.c)]);
+      }, [tileNode(sel, v.icon, v.c, v.link)]);
       const open = h("button", {
         class: "fm-open", title: g.title,
         onClick: (ev: MouseEvent) => { activate(r, props.picker, ev); },

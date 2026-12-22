@@ -7,9 +7,11 @@ import { gitMeta } from "../files";
 import { t } from "../i18n";
 import type { Row } from "../types";
 
-export function tileNode(sel: boolean, icon: string, color: string) {
+export function tileNode(sel: boolean, icon: string, color: string, link?: boolean) {
   return h("span", { class: "fm-tile", style: { "--c": color } }, [
     h(Icon, { name: sel ? "check" : icon }),
+    // symlink corner badge (hidden when selected: the tile glyph is `check` then)
+    link && !sel ? h("span", { class: "fm-linkbadge", "aria-hidden": "true" }, [h(Icon, { name: "link" })]) : null,
   ]);
 }
 

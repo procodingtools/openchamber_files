@@ -23,7 +23,7 @@ It is a good viewer. Files exists for the moment you need to **finish file work 
 | Listing size | 1,000-entry threshold skips **auto**-relist; manual refresh still reads. No hard max stated in the supplied context. | **5,000-entry service listing** (host caps at 2,000). Hidden-file toggle on both paths. |
 | Search | Sidebar: filename + `files.searchContents` content search with regex option, match lines open as preview/pinned tab. **Phone: debounced filename search, max 40 results, no content-search mode.** | Filter-as-you-type **plus deep search (Enter)**: name, `path/to/…`, `*`/`?` wildcards, `.*` regex toggle, **content-search toggle via service**. Without the service it filters the loaded folder. Same search on mobile. |
 | Upload | Only when the runtime exposes `files.uploadFile`. Desktop drag-drop + picker, one-at-a-time in batches of three, confirm before overwrite. Phone: upload picker when permitted. | Drag-drop + picker. **Text without service, binary with service.** Same flow on mobile. |
-| Download | Binary previews expose a download action; **no general-purpose download-everything command shown** in the supplied context. | **Single file or multi-select as `.zip`. Download options… sheet** with Copy text / Attach to chat / Preview fallbacks (panels run sandboxed, so the browser can block the download — the sheet always works). |
+| Download | Binary previews expose a download action; **no general-purpose download-everything command shown** in the supplied context. | **Single file or multi-select as `.zip`.** Downloads open the host's raw-file URL in a new tab (the guest frame has no `allow-downloads`). |
 | Zip / unzip | **Not specified** in the supplied code context — cannot confirm support. | **First-class: Zip on any selection, Extract here on any archive** — zip, tar.*, 7z, rar, gz/bz2/xz (`unzip`/`tar`/`7z` CLIs when present, else built-in zip reader/writer). **Archives open as tabs** with inside-view listing + filter, text preview for zip entries. |
 | Reads | Context-file opening guarded by `MAX_OPEN_FILE_BYTES` / `MAX_OPEN_FILE_LINES`; over-limit files do not open through that route. | Host 2 MB respected; **service `/read` 8 MB, unlimited via `/download`**. Large/binary files go through the service instead of refusing. |
 | Editor | `FilesView`: source editing + save, Markdown/HTML preview, diagram/canvas, comments, artifact renderers (images, PDF, audio/video, fonts, tables, Office read-only, binary view + download; SVG/Mermaid/delimited have preview/source toggles). | **Multi-tab editor**: dirty dots, Save / Reload / Close, `Ctrl/Cmd+S`, Tab = 2 spaces, line numbers, word-wrap toggle, find (Enter), language label + line/size count. **Binaries open as tabs** (size, modified, mode, SHA-256 + hex dump) — never a binary dump in the editor. Preview: images incl. **Full size** + Download, SVG/Markdown/HTML/code-highlight, PDF/audio guidance + Download, **inline video with seek/speed/loop** (chunked Blob loads: ≤512 MB desktop, ≤96 MB touch; no MediaSource, so unfragmented MP4s and screen recordings play). |
@@ -48,7 +48,7 @@ It is a good viewer. Files exists for the moment you need to **finish file work 
 - New file / folder, rename, duplicate, copy / cut / paste, move-to dialog
 - Delete with confirm (refuses `/` and `~` by design)
 - Upload (drag-drop + picker, text without service / binary with service)
-- Download single file or multi-select as `.zip`; **Download options…** sheet (panels run sandboxed, so the browser can block the download — the sheet gives Copy text / Attach to chat / Preview fallbacks that always work)
+- Download single file or multi-select as `.zip` (opens through the host raw-file route with a short-lived host token, so it also works from the phone PWA; Copy download link copies that URL — fresh link each time, expires ~60 s after copying)
 - Zip / unzip: **Zip** on any selection (selection bar, `⋯` menu, right-click), **Extract here** on any archive — zip, tar.*, 7z, rar, gz/bz2/xz (`unzip`/`tar`/`7z` CLIs when present, else the built-in zip reader/writer)
 - Properties: kind / size / modified / mode + copy-path / attach / summarize shortcuts (folders show recursive size + contents, with a note when too large to scan fully)
 - Copy path / name, ★ favorite folders, clear selection, select-all
@@ -122,10 +122,10 @@ package.json            manifest (panel+page+attach+service+statusSection+action
 icon.svg
 panel/index.html        theme + mobile CSS, #root + main.js
 panel/main.ts → main.js full manager (IIFE, SDK bundled)
-service/main.ts → main.js Node loopback: /health /list /stat /read /download
+service/main.ts → main.js Node loopback: /health /home /download-token /list /stat /read /download
                     /file-info /archive-list /archive-read /mkdir /write /upload
-                    /rename /copy /delete /search /disk /dir-sizes /zip /zip-download
-                    /unzip /extract /git-root /git-status /git-blame
+                    /rename /copy /delete /search /disk /dir-sizes /zip /zip-file
+                    /zip-download /unzip /extract /git-root /git-status /git-blame
                     (read-only git via git CLI)
 status/index.html + status/main.ts → main.js Work Status section
 ```

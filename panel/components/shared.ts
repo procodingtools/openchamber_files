@@ -8,11 +8,17 @@ injectCss("fm-shared", `
 .fm-lead { width: 42px; height: 48px; display: grid; place-items: center; flex: none; }
 span.fm-lead { cursor: default; }
 .fm-tile {
+  position: relative;
   width: 20px; height: 22px; display: grid; place-items: center; flex: none;
   background: transparent; color: var(--c, var(--fm-muted));
   transition: color .12s, transform .12s;
 }
 .fm-tile .fm-i { width: 15px; height: 15px; }
+.fm-linkbadge {
+  position: absolute; right: -3px; bottom: -2px; width: 11px; height: 11px; border-radius: 99px;
+  display: grid; place-items: center; background: var(--fm-bg); color: var(--c, var(--fm-muted));
+}
+.fm-linkbadge .fm-i { width: 8px; height: 8px; }
 .fm-open { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding: 6px 4px 6px 0; gap: 1px; }
 .fm-nm { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fm-nm.dir { font-weight: 620; }

@@ -54,7 +54,7 @@ export const FileCard = defineComponent({
         class: "fm-body", title: g.title,
         onClick: (ev: MouseEvent) => { activate(r, props.picker, ev); },
       }, [
-        tileNode(sel, v.icon, v.c),
+        tileNode(sel, v.icon, v.c, v.link),
         h("span", {
           class: `fm-nm${  r.kind === "directory" ? " dir" : ""}`,
           "data-git": g.tag || undefined,

@@ -102,22 +102,23 @@ export function shortAuthor(a: string): string {
   const s = (a || t("editor.unknown")).replace(/<.*?>/g, "").trim() || t("editor.unknown");
   return s.length > 14 ? `${s.slice(0, 13)  }…` : s;
 }
-export function visual(e: { name: string; kind: Kind }): { icon: string; c: string } {
-  if (e.kind === "directory") return { icon: "folder", c: HUE.dir };
+export function visual(e: { name: string; kind: Kind; link?: boolean }): { icon: string; c: string; link?: boolean } {
+  const link = e.link ? true : undefined;
+  if (e.kind === "directory") return { icon: "folder", c: HUE.dir, link };
   const x = extOf(e.name);
   const has = (l: string) => l.split(" ").includes(x);
-  if (IMAGE_EXTS.has(x) || x === "svg") return { icon: "image", c: HUE.image };
-  if (VIDEO_EXTS.has(x) || x === "mkv" || x === "avi") return { icon: "video", c: HUE.media };
-  if (AUDIO_EXTS.has(x) || has("flac m4a aac")) return { icon: "music", c: HUE.media };
-  if (x === "pdf") return { icon: "filetext", c: HUE.pdf };
-  if (has("zip tar gz tgz rar 7z bz2 xz")) return { icon: "archive", c: HUE.archive };
-  if (has("md markdown txt log rtf")) return { icon: "filetext", c: HUE.doc };
-  if (has("json jsonc yaml yml toml ini env lock")) return { icon: "braces", c: HUE.data };
-  if (has("html htm")) return { icon: "globe", c: HUE.web };
-  if (has("css scss less")) return { icon: "hl", c: HUE.web };
-  if (has("vue svelte")) return { icon: "code", c: HUE.code };
-  if (has("sql db sqlite")) return { icon: "db", c: HUE.data };
-  if (has("sh bash zsh fish bat ps1")) return { icon: "terminal", c: HUE.shell };
-  if (has("ts tsx js jsx mjs cjs py rs go java kt c h cpp hpp cs rb php swift dart lua")) return { icon: "code", c: HUE.code };
-  return { icon: "file", c: HUE.other };
+  if (IMAGE_EXTS.has(x) || x === "svg") return { icon: "image", c: HUE.image, link };
+  if (VIDEO_EXTS.has(x) || x === "mkv" || x === "avi") return { icon: "video", c: HUE.media, link };
+  if (AUDIO_EXTS.has(x) || has("flac m4a aac")) return { icon: "music", c: HUE.media, link };
+  if (x === "pdf") return { icon: "filetext", c: HUE.pdf, link };
+  if (has("zip tar gz tgz rar 7z bz2 xz")) return { icon: "archive", c: HUE.archive, link };
+  if (has("md markdown txt log rtf")) return { icon: "filetext", c: HUE.doc, link };
+  if (has("json jsonc yaml yml toml ini env lock")) return { icon: "braces", c: HUE.data, link };
+  if (has("html htm")) return { icon: "globe", c: HUE.web, link };
+  if (has("css scss less")) return { icon: "hl", c: HUE.web, link };
+  if (has("vue svelte")) return { icon: "code", c: HUE.code, link };
+  if (has("sql db sqlite")) return { icon: "db", c: HUE.data, link };
+  if (has("sh bash zsh fish bat ps1")) return { icon: "terminal", c: HUE.shell, link };
+  if (has("ts tsx js jsx mjs cjs py rs go java kt c h cpp hpp cs rb php swift dart lua")) return { icon: "code", c: HUE.code, link };
+  return { icon: "file", c: HUE.other, link };
 }

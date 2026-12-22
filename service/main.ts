@@ -4,10 +4,109 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { createHmac } from "node:crypto";
 
 const PORT = Number(process.env.OPENCHAMBER_SERVICE_PORT || 0);
 const TOKEN = process.env.OPENCHAMBER_SERVICE_TOKEN || "";
 const DATA_DIR = process.env.OPENCHAMBER_SERVICE_DATA_DIR || os.tmpdir();
+const DL_TTL_MS = 10 * 60 * 1000;
+
+function safeZipName(raw: string): string {
+  let cleaned = "";
+  for (const ch of raw.trim()) {
+    const code = ch.codePointAt(0) ?? 0;
+    cleaned += code < 0x20 || code === 0x7f || /[<>:"/\\|?*]/.test(ch) ? "_" : ch;
+  }
+  cleaned = cleaned.slice(0, 160);
+  if (!cleaned || cleaned === "." || cleaned === "..") cleaned = "download";
+  return cleaned.toLowerCase().endsWith(".zip") ? cleaned : `${cleaned}.zip`;
+}
+async function sweepOldDownloads(): Promise<void> {
+  try {
+    const names = await fsp.readdir(DATA_DIR);
+    const cutoff = Date.now() - DL_TTL_MS;
+    await Promise.all(names.filter(n => n.startsWith("dl-")).map(async (n) => {
+      const p = path.join(DATA_DIR, n);
+      try {
+        const st = await fsp.stat(p);
+        if (st.mtimeMs < cutoff) await fsp.rm(p, { recursive: true, force: true });
+      } catch { /* already gone or another request cleaned it */ }
+    }));
+  } catch { /* no data dir yet */ }
+}
+
+// ---------- host download tokens ----------
+// A download opened via host.openUrl lands in a fresh tab/context that may not
+// carry the UI session cookie (e.g. Android Chrome opens it outside the PWA
+// storage partition), and the host answers 401 — clearing the cookie too, so
+// the PWA then asks for a fresh login. The host's own UI solves this with
+// short-lived URL tokens (POST /auth/url-token, 60s TTL, accepted on
+// GET /api/fs/raw). The panel cannot call that endpoint (guest frames have no
+// fetch), so the service mints one: it signs a UI-session JWT with the host's
+// local signing secret (OPENCODE_JWT_SECRET env, else the jwt-secret file in
+// the host data dir — the same secret the host itself uses) and exchanges it
+// for a token on the UI server. Any failure just falls back to the plain
+// cookie-authenticated URL.
+async function hostSigningSecret(): Promise<Buffer | null> {
+  const envSecret = process.env.OPENCODE_JWT_SECRET;
+  if (envSecret) return Buffer.from(envSecret, "utf-8");
+  const dirs = [process.env.OPENCHAMBER_DATA_DIR, path.join(os.homedir(), ".config", "openchamber")]
+    .filter((d): d is string => !!d);
+  for (const dir of dirs) {
+    try {
+      const raw = (await fsp.readFile(path.join(dir, "jwt-secret"), "utf-8")).trim();
+      if (raw) return Buffer.from(raw, "utf-8");
+    } catch { /* try the next candidate */ }
+  }
+  return null;
+}
+function uiSessionJwt(secret: Buffer): string {
+  const now = Math.floor(Date.now() / 1000);
+  const head = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" }), "utf-8").toString("base64url");
+  const body = Buffer.from(JSON.stringify({ type: "ui-session", iat: now, exp: now + 300 }), "utf-8").toString("base64url");
+  const sig = createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url");
+  return `${head}.${body}.${sig}`;
+}
+interface MintCandidate { base: string; cookieNames: string[] }
+// Where to reach the UI server's /auth/url-token from this loopback service:
+// the panel's own origin first (works behind a public reverse proxy), then
+// loopback on the panel's explicit port, then the conventional local port.
+// Cookie names mirror the host's per-port session cookie naming.
+function mintCandidates(originRaw: string): MintCandidate[] {
+  const out: MintCandidate[] = [];
+  let origin: string | null = null;
+  let explicitPort: string | null = null;
+  try {
+    const u = new URL(originRaw);
+    if (u.protocol === "http:" || u.protocol === "https:") { origin = u.origin; explicitPort = u.port || null; }
+  } catch { /* not a URL: loopback candidates below still apply */ }
+  const loopback = (port: number): MintCandidate => ({ base: `http://127.0.0.1:${port}`, cookieNames: [`oc_ui_session_${port}`] });
+  if (explicitPort) out.push(loopback(Number(explicitPort)));
+  if (origin) {
+    out.push({ base: origin, cookieNames: explicitPort ? [`oc_ui_session_${explicitPort}`, "oc_ui_session"] : ["oc_ui_session"] });
+  }
+  out.push(loopback(4009));
+  return out.filter((c, i) => out.findIndex((x) => x.base === c.base) === i);
+}
+async function tryMint(base: string, cookieName: string, jwt: string): Promise<{ token: string; expiresAt: number } | null> {
+  try {
+    const res = await fetch(`${base.replace(/\/+$/, "")}/auth/url-token`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: `${cookieName}=${jwt}` },
+      body: "{}",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const data: unknown = await res.json().catch(() => null);
+    const rec = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : null;
+    const token = rec?.token;
+    const expiresAt = rec?.expiresAt;
+    if (typeof token === "string" && token.startsWith("oc_url_") && typeof expiresAt === "number" && Number.isFinite(expiresAt)) {
+      return { token, expiresAt };
+    }
+    return null;
+  } catch { return null; }
+}
 
 function expand(p: string): string {
   if (!p) return p;
@@ -68,17 +167,46 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   const q = (k: string) => url.searchParams.get(k) || "";
 
   try {
+    // ---------- home ----------
+    if (req.method === "GET" && url.pathname === "/home") {
+      send(res, 200, { ok: true, path: os.homedir() }); return;
+    }
+    // ---------- download-token: a 60s host URL token for /api/fs/raw ----------
+    if (req.method === "POST" && url.pathname === "/download-token") {
+      const b = await bodyJSON(req);
+      const secret = await hostSigningSecret();
+      if (!secret) { send(res, 502, { ok: false, error: "no local signing secret" }); return; }
+      const jwt = uiSessionJwt(secret);
+      for (const cand of mintCandidates(bodyStr(b.origin))) {
+        for (const cookieName of cand.cookieNames) {
+          const minted = await tryMint(cand.base, cookieName, jwt);
+          if (minted) { send(res, 200, { ok: true, ...minted }); return; }
+        }
+      }
+      send(res, 502, { ok: false, error: "could not mint a download token" }); return;
+    }
     // ---------- list ----------
     // stat=0 skips per-file stat for an instant name+kind paint; the panel
     // then re-lists with stats in the background to fill sizes/mtimes.
+    // Symlink entries (Dirent.isSymbolicLink) are the exception in both
+    // modes: a follow-stat resolves their target kind, since the Dirent
+    // alone reports neither file nor directory. Broken/loop links keep
+    // kind "other" and carry link:true so the panel can badge them.
     if (req.method === "GET" && url.pathname === "/list") {
       const dir = expand(q("dir") || "~");
       const fast = q("stat") === "0";
       const ds = await fsp.readdir(dir, { withFileTypes: true });
       const kinds = ds.slice(0, 5000).map((d) => ({
         name: d.name, kind: d.isDirectory() ? "directory" : d.isFile() ? "file" : "other",
+        link: d.isSymbolicLink() ? true : undefined,
       }));
+      const targetKind = (s: { isDirectory(): boolean; isFile(): boolean }) =>
+        s.isDirectory() ? "directory" : s.isFile() ? "file" : "other";
       if (fast) {
+        await Promise.all(kinds.filter((k) => k.link).map(async (k) => {
+          try { k.kind = targetKind(await fsp.stat(path.join(dir, k.name))); }
+          catch { /* broken/loop/denied link: keep kind "other" */ }
+        }));
         kinds.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "directory" ? -1 : 1));
         send(res, 200, { entries: kinds }); return;
       }
@@ -87,6 +215,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         let size: number | undefined, mtime: number | undefined, mode: number | undefined;
         try {
           const s = await fsp.stat(fp);
+          if (k.link) k.kind = targetKind(s);
           size = s.isFile() ? s.size : undefined;
           mtime = s.mtimeMs;
           mode = s.mode;
@@ -417,6 +546,31 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       const buf = await fsp.readFile(tmp);
       void fsp.rm(tmp, { force: true }).catch(() => undefined);
       sendBytes(res, buf, "application/zip"); return;
+    }
+    // ---------- zip-file: a temporary zip for the host raw download route ----------
+    // The panel cannot trigger a browser save itself (sandbox lacks
+    // allow-downloads); it opens /api/fs/raw on the host instead. That route
+    // needs a file path, so multi/folder downloads are written under DATA_DIR
+    // and removed after ten minutes (and swept on the next request).
+    if (req.method === "POST" && url.pathname === "/zip-file") {
+      const b = await bodyJSON(req);
+      const paths = bodyPaths(b.paths);
+      if (!paths.length) { send(res, 400, { ok: false, error: "paths required" }); return; }
+      const name = safeZipName(bodyStr(b.name));
+      await fsp.mkdir(DATA_DIR, { recursive: true });
+      void sweepOldDownloads();
+      const dir = await fsp.mkdtemp(path.join(DATA_DIR, "dl-"));
+      try {
+        const out = path.join(dir, name);
+        const okCli = await tryZipCli(paths, out);
+        if (!okCli) await zipStore(paths, out);
+        const timer = setTimeout(() => { void fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined); }, DL_TTL_MS);
+        (timer as unknown as { unref?: () => void }).unref?.();
+        send(res, 200, { ok: true, path: out, name }); return;
+      } catch (e: unknown) {
+        await fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        throw e;
+      }
     }
     // ---------- unzip ----------
     if (req.method === "POST" && url.pathname === "/unzip") {

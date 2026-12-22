@@ -1,6 +1,6 @@
 // Shared types for the Files Pro panel (ported from main.ts).
 export type Kind = "file" | "directory" | "other";
-export interface Entry { name: string; kind: Kind; size?: number; mtime?: number; mode?: number }
+export interface Entry { name: string; kind: Kind; size?: number; mtime?: number; mode?: number; link?: boolean }
 export interface Tab { path: string; kind: "text" | "archive" | "binary"; content: string; saved: string; dirty: boolean; lang: string; preview: boolean; wrap: boolean; mtime?: number; size?: number; conflict?: boolean; readOnly?: boolean }
 export type Clip = { mode: "copy" | "cut"; paths: string[] } | null;
 export interface ArcEntry { name: string; size: number; dir: boolean }
@@ -34,7 +34,6 @@ export type ModalState =
   | { kind: "delete"; paths: string[] }
   | { kind: "move"; paths: string[]; mode: "copy" | "move" }
   | { kind: "zip"; paths: string[] }
-  | { kind: "download"; paths: string[] }
   | { kind: "attachlog"; log: string[]; paths: string[] }
   | { kind: "ask"; path: string }
   | { kind: "discard"; paths?: string[]; all?: boolean }

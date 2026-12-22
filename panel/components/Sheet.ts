@@ -9,8 +9,8 @@ import { esc, fmtSize, fmtTime, errMsg, friendlyErr } from "../util";
 import { t } from "../i18n";
 import { uStat, copyText, asRecord, asString, storeSet, dirSizeFor, ensureDirSize, type StatInfo } from "../api";
 import { closeModal, closeAllTabs, closeTab, askModal, closeDrop, openFile } from "../tabs";
-import { doCreate, doRename, doDelete, doMkdirMove, doZip, doDownload, doExtract, attachFile, summarizeFile, askAgent, copyFileText, doPaste, pickFiles, doGitRollback } from "../ops";
-import { navTo, applyView, isDirPath } from "../nav";
+import { doCreate, doRename, doDelete, doMkdirMove, doZip, attachFile, summarizeFile, askAgent, doPaste, pickFiles, doGitRollback } from "../ops";
+import { navTo, applyView } from "../nav";
 import { canAttachSync, attachDisabledKey } from "../canAttach";
 import { ctxItems } from "../ctx";
 import { dirCountsText, selectAll } from "../files";
@@ -505,42 +505,6 @@ export const Sheet = defineComponent({
           !S.serviceOk ? box("warn", t("dlg.zipUnavailable")) : null,
           errBox(),
           actions([[t("dlg.cancel"), () => { closeModal(); }], [t("dlg.zip"), submit, "primary"]]),
-        ];
-      } else if (m.kind === "download") {
-        const single = m.paths.length === 1 ? m.paths[0] ?? null : null;
-        const dirLike = !!single && (isDirLike(single) || isDirPath(single));
-        const check = single ? canAttachSync(single, { isDir: dirLike }) : null;
-        const items: MI[] = [
-          { icon: "download", label: t("dlg.tryAgain"), fn: () => { closeModal(); void doDownload(m.paths); } },
-        ];
-        if (single && !S.tabs.has(single) && !dirLike && check?.ok) {
-          items.push(
-            { icon: "open", label: t("dlg.openPreview"), fn: () => { closeModal(); void openFile(single); } },
-            { icon: "copy", label: t("dlg.copyFullText"), fn: () => { void copyFileText(single); } },
-            { icon: "link", label: t("ctx.attach"), fn: () => { void attachFile(single); } },
-          );
-        } else if (single) {
-          const reason = check && !check.ok ? t(attachDisabledKey(check.reason)) : undefined;
-          items.push(
-            { icon: "link", label: t("ctx.attach"), sub: reason, disabled: !check?.ok, fn: () => { void attachFile(single); } },
-          );
-          if (!dirLike && !S.tabs.has(single)) {
-            items.push(
-              { icon: "open", label: t("dlg.openPreview"), fn: () => { closeModal(); void openFile(single); } },
-              { icon: "copy", label: t("dlg.copyFullText"), fn: () => { void copyFileText(single); } },
-            );
-          }
-          if (dirLike || S.tabs.has(single)) {
-            items.push({ icon: "unarchive", label: t("dlg.extractServer"), fn: () => { closeModal(); if (single) void doExtract(single); else toastInfo(t("dlg.selectArchive")); } });
-          }
-        } else {
-          items.push({ icon: "unarchive", label: t("dlg.extractServer"), fn: () => { closeModal(); if (single) void doExtract(single); else toastInfo(t("dlg.selectArchive")); } });
-        }
-        body = [
-          ...hdr(t("dlg.downloadOptions"), single ? displayPath(single) : t("list.items", { n: m.paths.length })),
-          h("div", { class: "fm-hint" }, t("dlg.sandboxHint")),
-          h(MenuList, { items, onDone: (fn: (() => void) | undefined) => { fn?.(); } }),
-          actions([[t("dlg.close"), () => { closeModal(); }]]),
         ];
       } else if (m.kind === "attachlog") {
         const retryBlocked = m.paths.some((p) => !canAttachSync(p, {}).ok);

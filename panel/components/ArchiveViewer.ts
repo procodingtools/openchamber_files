@@ -4,11 +4,11 @@ import { Icon, IconButton, TextButton } from "./controls";
 import { HUE, ICONS } from "../icons";
 import { ViewerHead } from "./EditorHead";
 import { store as S } from "../state";
-import { base, dirOf, displayPath } from "../paths";
+import { base, dirOf } from "../paths";
 import { fmtSize, archiveFamily } from "../util";
 import { ensureArcState } from "../viewers";
 import { previewInner, closeTab } from "../tabs";
-import { doExtract, doDownload } from "../ops";
+import { doExtract } from "../ops";
 import { t as tx } from "../i18n";
 
 export const ArchiveViewer = defineComponent({
@@ -26,7 +26,7 @@ export const ArchiveViewer = defineComponent({
       const box: VNodeChild[] = [
         h(ViewerHead, {
           title: base(props.path),
-          sub: displayPath(dirOf(props.path)) + (info ? ` · ${  info}` : ""),
+          sub: dirOf(props.path) + (info ? ` · ${  info}` : ""), path: props.path,
           icon: "archive", color: HUE.archive,
           onBack: () => { emit("back"); }, onClose: () => { closeTab(props.path); },
         }),
@@ -37,7 +37,6 @@ export const ArchiveViewer = defineComponent({
             onInput: (e: Event) => { st.filter = (e.target as HTMLInputElement).value; },
           }),
           h(TextButton, { label: tx("bar.extract"), icon: "unarchive", cls: "sm primary", title: tx("viewer.extractWhole"), onPress: () => doExtract(props.path) }),
-          h(TextButton, { label: tx("bar.get"), icon: "download", cls: "sm", title: tx("viewer.getArchive"), onPress: () => doDownload([props.path]) }),
         ]),
       ];
       const body: VNodeChild[] = [];

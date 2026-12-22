@@ -5,9 +5,99 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 import { execFile, spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 var PORT = Number(process.env.OPENCHAMBER_SERVICE_PORT || 0);
 var TOKEN = process.env.OPENCHAMBER_SERVICE_TOKEN || "";
 var DATA_DIR = process.env.OPENCHAMBER_SERVICE_DATA_DIR || os.tmpdir();
+var DL_TTL_MS = 10 * 60 * 1000;
+function safeZipName(raw) {
+  let cleaned = "";
+  for (const ch of raw.trim()) {
+    const code = ch.codePointAt(0) ?? 0;
+    cleaned += code < 32 || code === 127 || /[<>:"/\\|?*]/.test(ch) ? "_" : ch;
+  }
+  cleaned = cleaned.slice(0, 160);
+  if (!cleaned || cleaned === "." || cleaned === "..")
+    cleaned = "download";
+  return cleaned.toLowerCase().endsWith(".zip") ? cleaned : `${cleaned}.zip`;
+}
+async function sweepOldDownloads() {
+  try {
+    const names = await fsp.readdir(DATA_DIR);
+    const cutoff = Date.now() - DL_TTL_MS;
+    await Promise.all(names.filter((n) => n.startsWith("dl-")).map(async (n) => {
+      const p = path.join(DATA_DIR, n);
+      try {
+        const st = await fsp.stat(p);
+        if (st.mtimeMs < cutoff)
+          await fsp.rm(p, { recursive: true, force: true });
+      } catch {}
+    }));
+  } catch {}
+}
+async function hostSigningSecret() {
+  const envSecret = process.env.OPENCODE_JWT_SECRET;
+  if (envSecret)
+    return Buffer.from(envSecret, "utf-8");
+  const dirs = [process.env.OPENCHAMBER_DATA_DIR, path.join(os.homedir(), ".config", "openchamber")].filter((d) => !!d);
+  for (const dir of dirs) {
+    try {
+      const raw = (await fsp.readFile(path.join(dir, "jwt-secret"), "utf-8")).trim();
+      if (raw)
+        return Buffer.from(raw, "utf-8");
+    } catch {}
+  }
+  return null;
+}
+function uiSessionJwt(secret) {
+  const now = Math.floor(Date.now() / 1000);
+  const head = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" }), "utf-8").toString("base64url");
+  const body = Buffer.from(JSON.stringify({ type: "ui-session", iat: now, exp: now + 300 }), "utf-8").toString("base64url");
+  const sig = createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url");
+  return `${head}.${body}.${sig}`;
+}
+function mintCandidates(originRaw) {
+  const out = [];
+  let origin = null;
+  let explicitPort = null;
+  try {
+    const u = new URL(originRaw);
+    if (u.protocol === "http:" || u.protocol === "https:") {
+      origin = u.origin;
+      explicitPort = u.port || null;
+    }
+  } catch {}
+  const loopback = (port) => ({ base: `http://127.0.0.1:${port}`, cookieNames: [`oc_ui_session_${port}`] });
+  if (explicitPort)
+    out.push(loopback(Number(explicitPort)));
+  if (origin) {
+    out.push({ base: origin, cookieNames: explicitPort ? [`oc_ui_session_${explicitPort}`, "oc_ui_session"] : ["oc_ui_session"] });
+  }
+  out.push(loopback(4009));
+  return out.filter((c, i) => out.findIndex((x) => x.base === c.base) === i);
+}
+async function tryMint(base, cookieName, jwt) {
+  try {
+    const res = await fetch(`${base.replace(/\/+$/, "")}/auth/url-token`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: `${cookieName}=${jwt}` },
+      body: "{}",
+      signal: AbortSignal.timeout(3000)
+    });
+    if (!res.ok)
+      return null;
+    const data = await res.json().catch(() => null);
+    const rec = typeof data === "object" && data !== null ? data : null;
+    const token = rec?.token;
+    const expiresAt = rec?.expiresAt;
+    if (typeof token === "string" && token.startsWith("oc_url_") && typeof expiresAt === "number" && Number.isFinite(expiresAt)) {
+      return { token, expiresAt };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 function expand(p) {
   if (!p)
     return p;
@@ -113,15 +203,46 @@ async function handle(req, res) {
         return "video/ogg";
       return "application/octet-stream";
     };
+    if (req.method === "GET" && url.pathname === "/home") {
+      send(res, 200, { ok: true, path: os.homedir() });
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/download-token") {
+      const b = await bodyJSON(req);
+      const secret = await hostSigningSecret();
+      if (!secret) {
+        send(res, 502, { ok: false, error: "no local signing secret" });
+        return;
+      }
+      const jwt = uiSessionJwt(secret);
+      for (const cand of mintCandidates(bodyStr(b.origin))) {
+        for (const cookieName of cand.cookieNames) {
+          const minted = await tryMint(cand.base, cookieName, jwt);
+          if (minted) {
+            send(res, 200, { ok: true, ...minted });
+            return;
+          }
+        }
+      }
+      send(res, 502, { ok: false, error: "could not mint a download token" });
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/list") {
       const dir = expand(q("dir") || "~");
       const fast = q("stat") === "0";
       const ds = await fsp.readdir(dir, { withFileTypes: true });
       const kinds = ds.slice(0, 5000).map((d) => ({
         name: d.name,
-        kind: d.isDirectory() ? "directory" : d.isFile() ? "file" : "other"
+        kind: d.isDirectory() ? "directory" : d.isFile() ? "file" : "other",
+        link: d.isSymbolicLink() ? true : undefined
       }));
+      const targetKind = (s) => s.isDirectory() ? "directory" : s.isFile() ? "file" : "other";
       if (fast) {
+        await Promise.all(kinds.filter((k) => k.link).map(async (k) => {
+          try {
+            k.kind = targetKind(await fsp.stat(path.join(dir, k.name)));
+          } catch {}
+        }));
         kinds.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "directory" ? -1 : 1);
         send(res, 200, { entries: kinds });
         return;
@@ -131,6 +252,8 @@ async function handle(req, res) {
         let size, mtime, mode;
         try {
           const s = await fsp.stat(fp);
+          if (k.link)
+            k.kind = targetKind(s);
           size = s.isFile() ? s.size : undefined;
           mtime = s.mtimeMs;
           mode = s.mode;
@@ -523,6 +646,37 @@ async function handle(req, res) {
       });
       sendBytes(res, buf, "application/zip");
       return;
+    }
+    if (req.method === "POST" && url.pathname === "/zip-file") {
+      const b = await bodyJSON(req);
+      const paths = bodyPaths(b.paths);
+      if (!paths.length) {
+        send(res, 400, { ok: false, error: "paths required" });
+        return;
+      }
+      const name = safeZipName(bodyStr(b.name));
+      await fsp.mkdir(DATA_DIR, { recursive: true });
+      sweepOldDownloads();
+      const dir = await fsp.mkdtemp(path.join(DATA_DIR, "dl-"));
+      try {
+        const out = path.join(dir, name);
+        const okCli = await tryZipCli(paths, out);
+        if (!okCli)
+          await zipStore(paths, out);
+        const timer = setTimeout(() => {
+          fsp.rm(dir, { recursive: true, force: true }).catch(() => {
+            return;
+          });
+        }, DL_TTL_MS);
+        timer.unref?.();
+        send(res, 200, { ok: true, path: out, name });
+        return;
+      } catch (e) {
+        await fsp.rm(dir, { recursive: true, force: true }).catch(() => {
+          return;
+        });
+        throw e;
+      }
     }
     if (req.method === "POST" && url.pathname === "/unzip") {
       const b = await bodyJSON(req);

@@ -121,8 +121,8 @@ export async function doMkdirMove(sources: string[], destDir: string, mode: "cop
 }
 // The guest iframe runs sandboxed without allow-downloads, so a programmatic
 // anchor download can be silently blocked by the browser. We still attempt it
-// (works where the host allows it) and always offer working alternatives
-// (copy text, attach to chat, preview) via the Download options sheet.
+// (works where the host allows it); failures surface an error toast
+// (`op.downloadBlocked`).
 function fireDownload(bytes: Uint8Array<ArrayBuffer>, filename: string, mime: string): boolean {
   try {
     const blob = new Blob([bytes], { type: mime });
@@ -135,6 +135,104 @@ function fireDownload(bytes: Uint8Array<ArrayBuffer>, filename: string, mime: st
     return true;
   } catch { return false; }
 }
+
+// Host `/api/fs/raw` streams any server file as an attachment from the host's
+// own origin, so the save is not subject to the guest frame's sandbox. The
+// panel frame URL carries that origin, plus any deploy prefix before
+// /api/guest-files/ (or /api/guests/).
+function hostApiBase(): string | null {
+  try {
+    const loc = new URL(location.href);
+    if (loc.protocol !== "http:" && loc.protocol !== "https:") return null;
+    let base = "";
+    for (const marker of ["/api/guest-files/", "/api/guests/"]) {
+      const i = loc.pathname.indexOf(marker);
+      if (i >= 0) { base = loc.pathname.slice(0, i); break; }
+    }
+    return `${loc.origin}${base}`;
+  } catch { return null; }
+}
+function hostRawUrl(absPath: string, token?: string | null): string | null {
+  const base = hostApiBase();
+  if (!base) return null;
+  try {
+    const u = new URL(`${base}/api/fs/raw`);
+    u.searchParams.set("path", absPath);
+    u.searchParams.set("download", "true");
+    // Host workspace checks would reject ~ and Go-to paths this manager already
+    // shows; the extension's own grants/service cover that same access.
+    u.searchParams.set("allowOutsideWorkspace", "true");
+    // A tab opened outside the PWA's cookie partition (Android Chrome) has no
+    // UI session cookie; a fresh 60s host URL token authenticates it instead.
+    // Minting fails soft: without a token the cookie path still applies.
+    if (token) u.searchParams.set("oc_url_token", token);
+    return u.toString();
+  } catch { return null; }
+}
+let dlToken: { token: string; expiresAt: number; origin: string } | null = null;
+async function mintDownloadToken(): Promise<string | null> {
+  if (!S.serviceOk) return null;
+  const origin = hostApiBase();
+  if (!origin) return null;
+  const now = Date.now();
+  const cached = dlToken;
+  if (cached?.origin === origin && cached.expiresAt - now > 20000) return cached.token;
+  try {
+    const r = asRecord(await svc("POST", "/download-token", undefined, { origin }, undefined, false, 30000));
+    const token = asString(r?.token);
+    const expiresAt = asNumber(r?.expiresAt);
+    if (token?.startsWith("oc_url_") && expiresAt !== undefined && expiresAt > now) {
+      dlToken = { token, expiresAt, origin };
+      return token;
+    }
+  } catch { /* older service or unreachable UI server: cookie URL fallback */ }
+  return null;
+}
+let homeAbs: string | null = null;
+async function downloadAbsPath(path: string): Promise<string | null> {
+  if (path === "~" || path.startsWith("~/")) {
+    if (!homeAbs && S.serviceOk) {
+      try {
+        const r = asRecord(await svc("GET", "/home", undefined, undefined, undefined, false, 30000));
+        const h = asString(r?.path);
+        if (h?.startsWith("/")) homeAbs = h.replace(/\/+$/, "");
+      } catch { /* older service: fall back to the host/read bridge */ }
+    }
+    if (!homeAbs) return null;
+    return norm(path === "~" ? homeAbs : `${homeAbs}${path.slice(1)}`);
+  }
+  return path.startsWith("/") ? norm(path) : null;
+}
+async function openHostDownload(abs: string): Promise<boolean> {
+  if (!S.serviceOk) {
+    // Without the approved service grant, stay within the project the host
+    // already lets this frame read; home/Go-to expansion needs the service.
+    const project = S.projectDir ? norm(S.projectDir) : "";
+    if (!project || (abs !== project && !abs.startsWith(`${project}/`))) return false;
+  }
+  const token = await mintDownloadToken();
+  const url = hostRawUrl(abs, token);
+  if (!url) return false;
+  try { await withTimeout(host.openUrl(url), 15000, "open download"); return true; }
+  catch { return false; }
+}
+// Folder/multi downloads need a server file the host raw route can stream; the
+// service builds the zip into its own short-lived temp folder.
+async function hostZipUrl(paths: string[], name: string): Promise<string | null> {
+  if (!S.serviceOk || !hostApiBase()) return null;
+  try {
+    const r = asRecord(await svc("POST", "/zip-file", undefined, { paths, name }, undefined, false, 300000));
+    const tmp = asString(r?.path);
+    if (!tmp?.startsWith("/")) return null;
+    return hostRawUrl(norm(tmp), await mintDownloadToken());
+  } catch { return null; }
+}
+async function hostDownloadZip(paths: string[], name: string): Promise<boolean> {
+  const url = await hostZipUrl(paths, name);
+  if (!url) return false;
+  try { await withTimeout(host.openUrl(url), 15000, "open download"); return true; }
+  catch { return false; }
+}
 export async function doDownload(paths: string[]) {
   if (!paths.length) return;
   const [single] = paths;
@@ -142,25 +240,33 @@ export async function doDownload(paths: string[]) {
   try {
     if (paths.length === 1 && isDirPath(single)) {
       if (!S.serviceOk) { toast("error", t("op.zipFolderUnavailable")); return; }
+      const name = `${base(single)  }.zip`;
+      if (await withBusy("download", () => hostDownloadZip(paths, name))) { toast("success", t("op.downloadStarted")); return; }
       await withBusy("download", async () => {
         const bytes = asBytes(await svc("POST", "/zip-download", undefined, { paths }, undefined, true, 300000));
         if (!bytes) throw new Error(t("op.noBytes"));
-        fireDownload(bytes, `${base(single)  }.zip`, "application/zip");
-        toast("success", t("op.downloadStarted"));
-      });
-      return;
-    }
-    if (paths.length === 1 && S.serviceOk) {
-      await withBusy("download", async () => {
-        const bytes = asBytes(await svc("GET", "/download", { path: single }, undefined, undefined, true, 120000));
-        if (!bytes) throw new Error(t("op.noBytes"));
-        const mime = extOf(single) === "pdf" ? "application/pdf" : "application/octet-stream";
-        fireDownload(bytes, base(single), mime);
+        fireDownload(bytes, name, "application/zip");
         toast("success", t("op.downloadStarted"));
       });
       return;
     }
     if (paths.length === 1) {
+      const viaHost = await withBusy("download", async () => {
+        const abs = await downloadAbsPath(single);
+        if (!abs) return false;
+        return openHostDownload(abs);
+      });
+      if (viaHost) { toast("success", t("op.downloadStarted")); return; }
+      if (S.serviceOk) {
+        await withBusy("download", async () => {
+          const bytes = asBytes(await svc("GET", "/download", { path: single }, undefined, undefined, true, 120000));
+          if (!bytes) throw new Error(t("op.noBytes"));
+          const mime = extOf(single) === "pdf" ? "application/pdf" : "application/octet-stream";
+          fireDownload(bytes, base(single), mime);
+          toast("success", t("op.downloadStarted"));
+        });
+        return;
+      }
       await withBusy("download", async () => {
         const c = await uRead(single);
         fireDownload(new TextEncoder().encode(c), base(single), "text/plain");
@@ -169,18 +275,56 @@ export async function doDownload(paths: string[]) {
       return;
     }
     if (S.serviceOk) {
+      const dirName = base(cwdAbs());
+      const name = `${dirName === "~" ? "home" : dirName === "/" || dirName === "." || !dirName ? "files" : dirName  }.zip`;
+      if (await withBusy("download", () => hostDownloadZip(paths, name))) { toast("success", t("op.downloadStarted")); return; }
       await withBusy("download", async () => {
         const bytes = asBytes(await svc("POST", "/zip-download", undefined, { paths }, undefined, true, 300000));
         if (!bytes) throw new Error(t("op.noBytes"));
-        fireDownload(bytes, `${base(cwdAbs())  }.zip`, "application/zip");
+        fireDownload(bytes, name, "application/zip");
         toast("success", t("op.downloadStarted"));
       });
       return;
     }
     toast("error", t("op.multiDownloadUnavailable"));
   } catch (e: unknown) {
-    // native attempt failed outright (e.g. blocked) — fall through to options
-    askModal({ kind: "download", paths });
+    // native attempt failed outright (e.g. blocked) — toast only, no sheet
+    toast("error", t("op.downloadBlocked", { msg: errMsg(e, 140) }));
+  }
+}
+// Copying the raw download URL puts a 60s host token in the clipboard: the
+// link works in any browser context (no cookie needed, e.g. pasted into the
+// phone browser) but expires about a minute after copying — copy again for a
+// fresh one. Folder/multi selections build their temp zip first, like a
+// normal download; without the service they cannot be linked at all.
+export async function copyDownloadLink(paths: string[]) {
+  if (!paths.length) return;
+  const [single] = paths;
+  if (single === undefined) return;
+  try {
+    let url: string | null = null;
+    if (paths.length === 1 && isDirPath(single)) {
+      if (!S.serviceOk) { toast("error", t("op.zipFolderUnavailable")); return; }
+      url = await withBusy("download", () => hostZipUrl(paths, `${base(single)  }.zip`));
+    } else if (paths.length === 1) {
+      url = await withBusy("download", async () => {
+        const abs = await downloadAbsPath(single);
+        if (!abs) return null;
+        if (!S.serviceOk) {
+          const project = S.projectDir ? norm(S.projectDir) : "";
+          if (!project || (abs !== project && !abs.startsWith(`${project}/`))) return null;
+        }
+        return hostRawUrl(abs, await mintDownloadToken());
+      });
+    } else {
+      if (!S.serviceOk) { toast("error", t("op.multiDownloadUnavailable")); return; }
+      const dirName = base(cwdAbs());
+      const name = `${dirName === "~" ? "home" : dirName === "/" || dirName === "." || !dirName ? "files" : dirName  }.zip`;
+      url = await withBusy("download", () => hostZipUrl(paths, name));
+    }
+    if (url) copyText(url);
+    else toast("error", t("op.downloadBlocked", { msg: t("op.noBytes") }));
+  } catch (e: unknown) {
     toast("error", t("op.downloadBlocked", { msg: errMsg(e, 140) }));
   }
 }

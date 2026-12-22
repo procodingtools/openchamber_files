@@ -3,9 +3,11 @@ import { defineComponent, h } from "vue";
 import { injectCss } from "../css";
 import { Icon, IconButton } from "./controls";
 import { store as S } from "../state";
-import { base, dirOf, displayPath } from "../paths";
+import { base, dirOf } from "../paths";
 import { HUE } from "../icons";
 import { t } from "../i18n";
+import { copyText } from "../api";
+import { doDownload, copyDownloadLink } from "../ops";
 
 export const ViewerHead = defineComponent({
   name: "ViewerHead",
@@ -14,6 +16,8 @@ export const ViewerHead = defineComponent({
     sub: { type: String, default: "" },
     icon: { type: String, default: "file" },
     color: { type: String, default: "" },
+    path: { type: String, default: "" },
+    hideActions: { type: Boolean, default: false },
   },
   emits: ["back", "close"],
   setup(props, { emit }) {
@@ -23,8 +27,11 @@ export const ViewerHead = defineComponent({
 .fm-edtitle.ht { flex-direction: row; align-items: center; gap: 12px; }
 .fm-edtitle.ht .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .fm-edtitle b { font-size: 13.5px; font-weight: 650; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.fm-edtitle b span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fm-edtitle small { font-size: 11px; color: var(--fm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--fm-mono); }
+.fm-edtitle b span.n { overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: none; }
+.fm-edtitle b span.n::-webkit-scrollbar, .fm-edtitle small::-webkit-scrollbar { display: none; }
+.fm-edtitle small { font-size: 11px; color: var(--fm-muted); white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; font-family: var(--fm-mono); }
+button.fm-edtitle { background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+button.fm-edtitle:hover { background: var(--fm-fill-hover); }
 .fm-edtitle .fm-tile { width: 20px; height: 22px; flex: none; align-self: center; display: grid; place-items: center;
   background: transparent; color: var(--c, var(--fm-muted)); }
 .fm-edtitle .fm-tile .fm-i { width: 15px; height: 15px; }
@@ -36,13 +43,26 @@ export const ViewerHead = defineComponent({
         title: side ? t("editor.hideViewer") : t("editor.backToFiles"),
         onPress: () => { emit("back"); },
       }),
-      h("div", { class: "fm-edtitle ht" }, [
+      // With a path, the whole title block copies it on click (the sub line is
+      // the absolute directory, scrollable when long); without one it is inert.
+      h(props.path ? "button" : "div", {
+        class: "fm-edtitle ht",
+        ...(props.path ? { type: "button", title: props.path, "aria-label": t("ctx.copyPath"), onClick: () => { copyText(props.path); } } : {}),
+      }, [
         h("span", { class: "fm-tile", style: { "--c": props.color } }, [h(Icon, { name: props.icon })]),
         h("span", { class: "tx" }, [
           h("b", [h("span", { class: "n" }, props.title)]),
           h("small", props.sub),
         ]),
       ]),
+      props.path && !props.hideActions ? h(IconButton, {
+        icon: "download", title: t("viewer.download"), disabled: S.busy.has("download"),
+        onPress: () => { void doDownload([props.path]); },
+      }) : null,
+      props.path && !props.hideActions ? h(IconButton, {
+        icon: "link", title: t("ctx.copyDownloadLinkHint"), disabled: S.busy.has("download"),
+        onPress: () => { void copyDownloadLink([props.path]); },
+      }) : null,
       h(IconButton, { icon: "x", title: t("app.close"), onPress: () => { emit("close"); } }),
     ]);
   },
@@ -57,7 +77,7 @@ export const OpeningPane = defineComponent({
     // it so tabs stay visible while the file loads.
     return () => [
       h(ViewerHead, {
-        title: base(props.path), sub: displayPath(dirOf(props.path)),
+        title: base(props.path), sub: dirOf(props.path), path: props.path, hideActions: true,
         icon: "file", color: HUE.other, onBack: () => { emit("back"); }, onClose: () => { emit("back"); },
       }),
       h("div", { class: "fm-list" }, [

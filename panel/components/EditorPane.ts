@@ -14,7 +14,8 @@ import { store as S } from "../state";
 import type { Tab } from "../types";
 import { base } from "../paths";
 import { saveTab, closeTab, setAutoSave, askTools, pressAnchor } from "../tabs";
-import { uRead, uStat, toast, storeSet, ensureBlame, dismissPanelToast } from "../api";
+import { uRead, uStat, toast, storeSet, ensureBlame, dismissPanelToast, copyText } from "../api";
+import { doDownload, copyDownloadLink } from "../ops";
 import { errMsg } from "../util";
 import { t as tx } from "../i18n";
 
@@ -72,8 +73,11 @@ export const EditorPane = defineComponent({
   .fm-edtools > .opt, .fm-edtools > .fm-tsep.opt { display: none; }
   .fm-edtools > .fm-tools-more { display: inline-flex; }
 }
-.fm-edtools .sp { flex: 1; }
-.fm-save { height: 32px; padding: 0 10px; border-radius: 10px; background: var(--fm-accent); color: var(--fm-on-accent); font-weight: 650; display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.fm-path { flex: 1 1 auto; min-width: 0; height: 32px; display: flex; align-items: center; padding: 0 8px; border-radius: 6px; color: var(--fm-muted); font-family: var(--fm-mono); font-size: 12px; }
+.fm-path:hover { background: var(--fm-fill-hover); color: var(--fm-fg); }
+.fm-path-t { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.fm-path-t::-webkit-scrollbar { display: none; }
+.fm-save { width: 32px; height: 32px; padding: 0; border-radius: 10px; background: var(--fm-accent); color: var(--fm-on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .fm-save:disabled { background: var(--fm-fill); color: var(--fm-muted); }
 .fm-editor { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--fm-bg); }
 .fm-main.vsplit .fm-editor { position: relative; inset: auto; z-index: auto; animation: none; flex: 1 1 auto; min-width: 0; border-left: 0; border-right: 1px solid var(--fm-border); }
@@ -138,11 +142,23 @@ export const EditorPane = defineComponent({
           onPress: (e: Event) => { askTools(pressAnchor(e)); },
         }),
         sep("s2"),
-        h("div", { class: "sp" }),
+        // Full path, horizontally scrollable when long; clicking copies it.
+        h("button", {
+          key: "path", class: "fm-path", title: tab.path, "aria-label": tx("ctx.copyPath"),
+          onClick: () => { copyText(tab.path); },
+        }, [h("span", { class: "fm-path-t" }, tab.path)]),
+        h(IconButton, {
+          key: "download", icon: "download", title: tx("viewer.download"), disabled: S.busy.has("download"),
+          onPress: () => { void doDownload([tab.path]); },
+        }),
+        h(IconButton, {
+          key: "copy-link", icon: "link", title: tx("ctx.copyDownloadLinkHint"), disabled: S.busy.has("download"),
+          onPress: () => { void copyDownloadLink([tab.path]); },
+        }),
         !S.autoSave && !tab.readOnly ? h("button", {
-          class: "fm-save", title: tx("editor.save"), disabled: !tab.dirty,
+          class: "fm-save", title: tx("editor.save"), "aria-label": tx("editor.save"), disabled: !tab.dirty,
           onClick: () => { void saveTab(tab.path); },
-        }, [h(Icon, { name: "save" }), h("span", tx("editor.saveShort"))]) : null,
+        }, [h(Icon, { name: "save" })]) : null,
         h(IconButton, { icon: "x", title: tx("editor.closeFile"), onPress: () => { closeTab(tab.path); } }),
       ]);
       const kids: VNodeChild[] = [tabBar, bar];

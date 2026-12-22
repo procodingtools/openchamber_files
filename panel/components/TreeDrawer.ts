@@ -31,6 +31,9 @@ export const TreeDrawer = defineComponent({
 .fm-ti .fm-i { color: var(--fm-muted); }
 .fm-trow.active .fm-ti .fm-i { color: var(--fm-accent-text); }
 .fm-ti span { overflow: hidden; text-overflow: ellipsis; }
+.fm-tic { position: relative; display: inline-flex; flex: none; }
+.fm-tic .fm-linkbadge { position: absolute; right: -4px; bottom: -3px; width: 10px; height: 10px; border-radius: 99px; display: grid; place-items: center; background: var(--fm-bg); color: var(--fm-muted); }
+.fm-tic .fm-linkbadge .fm-i { width: 7px; height: 7px; }
 .fm-trow.active .fm-ti span { font-weight: 620; }
 .fm-trow .fm-ib { opacity: 0; }
 .fm-trow:hover .fm-ib, .fm-trow:focus-within .fm-ib { opacity: 1; }
@@ -80,7 +83,13 @@ export const TreeDrawer = defineComponent({
           h("button", {
             class: "fm-ti", title: p,
             onClick: () => { openTreePath(p); },
-          }, [h(Icon, { name: open ? "folderopen" : "folder" }), h("span", k.name)]),
+          }, [
+            h("span", { class: "fm-tic" }, [
+              h(Icon, { name: open ? "folderopen" : "folder" }),
+              k.link ? h("span", { class: "fm-linkbadge", "aria-hidden": "true" }, [h(Icon, { name: "link" })]) : null,
+            ]),
+            h("span", k.name),
+          ]),
         ]);
         box.push(withDirectives(row, [[longpress, (x: number, y: number) => { openCtx(x, y, [p], true); }]]));
         if (open) level(box, p, depth + 1);

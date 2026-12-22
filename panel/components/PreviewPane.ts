@@ -9,7 +9,6 @@ import { extOf, base } from "../paths";
 import { md, highlight, HL_MAX } from "../highlight";
 import { esc, errMsg } from "../util";
 import { toast, host } from "../api";
-import { doDownload } from "../ops";
 import { ensureImg } from "../media";
 import { IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS, PREVIEWABLE_EXTS } from "../filekinds";
 import type { Tab } from "../types";
@@ -61,22 +60,16 @@ export const PreviewPane = defineComponent({
       if (IMAGE_EXTS.has(x)) {
         d.push(h("div", { class: "fm-prevbar" }, [
           h(TextButton, { label: tx("viewer.fullSize"), icon: "open", cls: "sm", title: tx("viewer.openInBrowser"), onPress: fullSize }),
-          h(TextButton, { label: tx("viewer.download"), icon: "download", cls: "sm", onPress: () => { void doDownload([t.path]); } }),
         ]));
         d.push(mediaViewerNode(t.path, "prev-"));
       } else if (x === "svg") {
         d.push(h("img", { alt: base(t.path), src: `data:image/svg+xml;charset=utf-8,${  encodeURIComponent(t.content)}` }));
       } else if (x === "pdf") {
         d.push(h("div", { class: "fm-mt" }, tx("viewer.pdfUnavailable")));
-        d.push(h(TextButton, { label: tx("viewer.download"), icon: "download", cls: "sm", onPress: () => { void doDownload([t.path]); } }));
       } else if (VIDEO_EXTS.has(x)) {
-        d.push(h("div", { class: "fm-prevbar" }, [
-          h(TextButton, { label: tx("viewer.download"), icon: "download", cls: "sm", onPress: () => { void doDownload([t.path]); } }),
-        ]));
         d.push(mediaViewerNode(t.path, "prev-"));
       } else if (AUDIO_EXTS.has(x)) {
         d.push(h("div", { class: "fm-mt" }, tx("viewer.audioHint")));
-        d.push(h(TextButton, { label: tx("viewer.download"), icon: "download", cls: "sm", onPress: () => { void doDownload([t.path]); } }));
       } else if (["md", "markdown"].includes(x)) {
         d.push(h("div", { class: "fm-preview-body", innerHTML: md(t.content) }));
       } else if (x === "html") {
@@ -86,9 +79,6 @@ export const PreviewPane = defineComponent({
         // render instead of stalling on their loading shell.
         d.push(h("iframe", { sandbox: "allow-scripts allow-forms", srcdoc: t.content, title: tx("viewer.htmlPreview") }));
       } else {
-        if (t.readOnly) {d.push(h("div", { class: "fm-prevbar" }, [
-          h(TextButton, { label: tx("viewer.download"), icon: "download", cls: "sm", onPress: () => { void doDownload([t.path]); } }),
-        ]));}
         d.push(h("pre", {
           innerHTML: (t.lang === "text" || t.content.length > HL_MAX) ? esc(t.content) : highlight(t.content, t.lang),
         }));

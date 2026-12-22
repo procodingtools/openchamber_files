@@ -155,7 +155,8 @@ export async function uList(dir: string, fast = false, svcTimeoutMs = 60000, hos
           const size = asNumber(rec?.size);
           const mtime = asNumber(rec?.mtime);
           const mode = asNumber(rec?.mode);
-          return [{ name, kind, size, mtime, mode }];
+          const link = rec?.link === true ? true : undefined;
+          return [{ name, kind, size, mtime, mode, link }];
         });
       }
     } catch { /* fall through to host listDir */ }
